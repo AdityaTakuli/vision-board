@@ -21,6 +21,12 @@ Claude session there can see everything and keep the board current.
 - One file per project, named after it (`projects/flowlabs.md`). Keep the same section names so
   the page counts them.
 
+## Edits made on the site
+
+The owner also edits the board from the page (Edit: tick, add, remove), which commits straight to
+`main` through the GitHub API. So `git pull` before changing a project file, and expect commits
+like `FlowLabs: ticked “…”` in the history. Those are the owner's own changes: keep them.
+
 ## Publishing
 
 The workflow in `.github/workflows/pages.yml` publishes every push to `main`. Commit board

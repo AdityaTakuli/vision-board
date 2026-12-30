@@ -6,10 +6,26 @@ One page for every project: what's built, what's left, what needs testing, and i
 
 ## Add or change a project
 
-Each project is one plain Markdown file in [`projects/`](projects/). Edit it in any editor,
-or click **Edit** on the site to change it on GitHub. **Add a project** on the site opens a new
-file with the template filled in, and [`TEMPLATE.md`](TEMPLATE.md) shows the same thing. After a
-push, the site updates within a minute or two.
+**On the site:** click **Edit**. Then:
+
+- click a square to tick a point, or tick it again to untick it;
+- click **×** to remove a point (its sub-points go with it);
+- click **+ add** under a list, type, and press Enter (keep typing to add more; Esc stops);
+- **+ New project** makes a new file with every section, and **Delete** removes a project.
+
+Changes are saved to this repository a moment later, as commits, and **Undo** (or Ctrl+Z) takes
+the last one back. Only the lines you change are touched; the rest of the file stays as written.
+The public page updates about a minute after each change.
+
+The first time, the site asks for a GitHub token, since a static page can't sign in to GitHub
+by itself. [Make a fine-grained token](https://github.com/settings/personal-access-tokens/new)
+with access to **only this repository** and **Contents: Read and write**, nothing else. It is
+kept in the browser (for the tab, unless you tick *Remember it on this device*) and sent only
+to api.github.com. **Forget the GitHub token on this device**, at the bottom of the page,
+removes it.
+
+**In a text editor:** each project is one plain Markdown file in [`projects/`](projects/). Edit
+it, commit and push; [`TEMPLATE.md`](TEMPLATE.md) shows the format:
 
 ```markdown
 # Project name

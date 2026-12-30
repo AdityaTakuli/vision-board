@@ -15,7 +15,8 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  # a newer push replaces a waiting run, but never stops a deploy that is under way
+  cancel-in-progress: false
 
 jobs:
   build:
