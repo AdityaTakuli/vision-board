@@ -1,0 +1,27 @@
+# Vision board: notes for Claude
+
+This repo is the owner's vision board: one Markdown file per project in `projects/`, shown together
+on GitHub Pages (https://adityatakuli.github.io/vision-board/). README.md describes the file format.
+
+The plan is to move this folder, together with every project, into one parent folder, so that a
+Claude session there can see everything and keep the board current.
+
+## Keeping a project's file current
+
+- When a feature ships, move it from **Left** to **Built**, under that release's `### version ·
+  date · headline` heading (newest release first). Update `Version:`.
+- Add newly planned work to **Left** as `- [ ]`, and anything that still needs checking to
+  **Testing needed**.
+- Add your own ideas only under **Suggestions**, each ending in `(Claude)`. Don't present your
+  ideas as the owner's plans.
+- When the owner dictates a note, put it under **Notes** in their words.
+- Never delete or reword the owner's points without asking. Moving a point between sections when
+  its state changes is fine.
+- Write only what you have checked: in the project's code, its release notes or its git history.
+- One file per project, named after it (`projects/flowlabs.md`). Keep the same section names so
+  the page counts them.
+
+## Publishing
+
+The workflow in `.github/workflows/pages.yml` publishes every push to `main`. Commit board
+changes, then ask before pushing unless the owner has already said to push.

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; object-src 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<!-- Where the project files live on GitHub: used for the Edit and Add a project links. -->
+<meta name="vision-board-repo" content="AdityaTakuli/vision-board">
+<meta name="vision-board-branch" content="main">
+<title>Vision board</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23000'/%3E%3Crect x='14' y='16' width='9' height='32' rx='4.5' fill='%23F5F5F7'/%3E%3Crect x='27.5' y='16' width='9' height='22' rx='4.5' fill='%23F5F5F7'/%3E%3Crect x='41' y='16' width='9' height='13' rx='4.5' fill='%23F5F5F7'/%3E%3Ccircle cx='45.5' cy='43' r='5' fill='%23FF5A1F'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#">
+    <svg viewBox="0 0 64 64" aria-hidden="true" width="26" height="26"><rect width="64" height="64" rx="15" fill="#000"/><rect x="0.5" y="0.5" width="63" height="63" rx="14.5" fill="none" stroke="#fff" stroke-opacity="0.14"/><rect x="14" y="16" width="9" height="32" rx="4.5" fill="#F5F5F7"/><rect x="27.5" y="16" width="9" height="22" rx="4.5" fill="#F5F5F7"/><rect x="41" y="16" width="9" height="13" rx="4.5" fill="#F5F5F7"/><circle cx="45.5" cy="43" r="5" fill="#FF5A1F"/></svg>
+    <b>Vision board</b>
+  </a>
+  <label class="search">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>
+    <input id="q" type="search" placeholder="Search every project  ( / )" aria-label="Search every project" autocomplete="off">
+  </label>
+  <a class="btn" id="add" hidden target="_blank" rel="noopener">+ Add a project</a>
+  <button class="btn ghost" id="theme" type="button">
+    <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor"/></svg><span class="label" id="theme-label"></span></button>
+</header>
+<main class="wrap" id="app"><p class="loading">Loading…</p></main>
+</body>
+</html>
