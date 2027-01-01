@@ -4,6 +4,15 @@ A course that teaches the Kumaoni language, in the browser.
 
 ## Built
 
+### January 2027 · The course, with sound
+- Course — 15 units and 64 lessons, teaching 307 words and 194 sentences, in English or Hindi. Live at https://ghuguti.adityapstakuli.com/
+- Assignments and study plan — An assignment for every unit.
+- Word review — Words come back for practice over time.
+- Progress — Saved in your own browser, with no account needed.
+- Read aloud — Words can be heard in a computer Hindi voice, which can be switched off.
+- Recording page — Kumaoni speakers can record words on a phone and send them in, so real voices can replace the computer one.
+- Smoother loading — Lessons don't wait for fonts, and returning visitors don't get a mix of old and new files.
+
 ### January 2027 · Research notes
 - Vocabulary — Days, months, seasons, time, family, body, food, birds, weather and opposites, with spelling variants.
 - Grammar evidence — Case markers, tenses, the copula and common endings.
@@ -11,9 +20,12 @@ A course that teaches the Kumaoni language, in the browser.
 - Background facts — The script, the early literature and the language family.
 
 ## Left
-- [ ] The course itself — Being built now; its word list is in, in Kumaoni, English and Hindi.
+- [x] The course itself — Being built now; its word list is in, in Kumaoni, English and Hindi.
+- [ ] Real voices — Recordings of the words by Kumaoni speakers.
 
 ## Testing needed
+- [ ] A Kumaoni speaker's check of the course, starting with the 145 sentences marked as needing one.
+- [ ] The recording page with a real speaker on a real phone.
 
 ## Suggestions
 - Have a native speaker check the grammar section and the word list (Claude)
