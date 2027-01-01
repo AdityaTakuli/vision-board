@@ -29,5 +29,10 @@ like `FlowLabs: ticked “…”` in the history. Those are the owner's own chan
 
 ## Publishing
 
-The workflow in `.github/workflows/pages.yml` publishes every push to `main`. Commit board
-changes, then ask before pushing unless the owner has already said to push.
+The workflow in `.github/workflows/pages.yml` publishes every push to `main`.
+
+Since 1 Jan 2027 the owner has project pages updated automatically: after work in a project, a hook
+on their computer (`~/.claude/aries/board.py`) writes that project's page, checks it for secrets and
+for changes to the owner's points, then commits and pushes it. By hand, use `/board`, which goes
+through the same checks. For anything else in this repo (the page's code, this file), commit, then
+ask before pushing unless the owner has already said to push.
