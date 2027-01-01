@@ -29,5 +29,6 @@ A course that teaches the Kumaoni language, in the browser.
 
 ## Suggestions
 - Have a native speaker check the grammar section and the word list (Claude)
+- Let the recordings tool clear any leftover sound files on its next run, in case it was stopped partway (Claude)
 
 ## Notes
