@@ -1,13 +1,20 @@
 "use strict";
-/* Vision board: every projects/*.md file on one page, like notebook pages.
+/* Vision board: every projects/*.md file as a page of a notebook, chosen from a tile for each.
  *
  * A project file is plain Markdown, written like a note:
  *   # Name, a paragraph about it, optional "Key: value" lines (Link, Site, Version, Updated),
  *   then ## sections. Built, Left, Testing needed, Suggestions and Notes are understood;
  *   any other section is shown as written. "- [ ]" is open, "- [x]" is done, "- " is a plain point.
  *
- * Anyone can read the board. The owner can click Edit and, with a GitHub token that may write to
- * this repository, add, tick and remove points; each batch of changes is saved as one commit.
+ * The address says what shows: #p-<file name> is that project, anything else is home, with the tiles.
+ * A search looks through every project, over whichever of the two is open.
+ *
+ * With a vision-board-lock tag in index.html, the page asks for an id and password before it loads or
+ * shows anything. That only keeps this page closed: the site and its repository are public, so the
+ * project files can still be read at their own addresses and on GitHub.
+ *
+ * Editing is separate. The owner can click Edit and, with a GitHub token that may write to this
+ * repository, add, tick and remove points; each batch of changes is saved as one commit.
  * Changes are made to the file's lines, so the rest of the file stays exactly as it was written.
  */
 
@@ -22,6 +29,8 @@ const KINDS = {
 /** The sections every project can have; while editing, missing ones are shown so points can be added. */
 const STANDARD = ["left", "testing", "suggestions", "built", "notes"];
 const TOKEN_KEY = "vision-board-token";
+const LOCK_KEY = "vision-board-lock";       // kept while signed in, for the tab or on the device
+const OUT_KEY = "vision-board-signed-out";  // when Sign out was last used on this device
 const ITEM = /^(\s*)(?:[-*+]|\d+[.)])\s+(?:\[( |x|X)\]\s+)?(.*)$/;
 const BOX = /^(\s*(?:[-*+]|\d+[.)])\s+)\[( |x|X)\]/;
 
@@ -48,6 +57,25 @@ function h(tag, attrs, ...kids) {
 const safeUrl = (u) => (/^https?:\/\/[^\s<>"]+$/i.test(u) ? u : null);
 const slug = (s) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "project";
 const anchorOf = (file) => `p-${slug(file.replace(/\.md$/i, ""))}`;
+/** A short code made from a text: always the same one for the same text. */
+const codeOf = (s) => [...s].reduce((n, c) => ((n * 33) ^ c.codePointAt(0)) >>> 0, 5381).toString(36);
+/**
+ * Each file's address. A slug is cut at 50 letters and has only a-z and 0-9, so two files can get the
+ * same one. It goes to the file whose name is exactly that (project.md has p-project), or else to the
+ * one with the shortest name; the others get a code made from their own name added. So an address can
+ * change when a file with the same slug comes or goes.
+ */
+function anchorsOf(files) {
+  const plain = new Set(files.map(anchorOf));
+  const used = new Map(); // address → file
+  const exact = (f) => anchorOf(f) === `p-${f.replace(/\.md$/i, "")}`;
+  for (const f of [...files].sort((a, b) => exact(b) - exact(a) || a.length - b.length || (a < b ? -1 : 1))) {
+    let a = anchorOf(f);
+    while (used.has(a) || (a !== anchorOf(f) && plain.has(a))) a = `${anchorOf(f)}-${codeOf(a + f)}`;
+    used.set(a, f);
+  }
+  return new Map([...used].map(([a, f]) => [f, a]));
+}
 const splitLines = (text) => text.replace(/\r\n?/g, "\n").split("\n");
 const oneLine = (s) => s.replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 500);
 const indentOf = (line) => (line.match(/^\s*/)?.[0] ?? "").replace(/\t/g, "  ").length;
@@ -208,7 +236,7 @@ function githubStore(repo, branch, token) {
   async function failure(r, saving) {
     const j = await r.json().catch(() => ({}));
     const msg = j.message || "";
-    if (r.status === 401) return new StoreError("GitHub doesn't accept the token any more. Reload the page and sign in again.");
+    if (r.status === 401) return new StoreError(`GitHub doesn't accept the token. ${saving ? "Reload the page, click Edit and enter" : "Enter"} the GitHub token again, or a new one.`);
     if (r.status === 409 || (r.status === 422 && /sha|does not match/i.test(msg))) return new Conflict(msg);
     if (r.status === 403 && /rate limit/i.test(msg)) return new StoreError("GitHub's rate limit was reached. Try again in a few minutes.");
     if (saving && (r.status === 403 || r.status === 404)) return new StoreError(`The token can't save to ${repo}. Give it Contents: Read and write on that repository.`);
@@ -261,6 +289,7 @@ async function listSiteFiles() {
       if (Array.isArray(j.files)) return j.files.filter((f) => f && typeof f.name === "string" && wanted(f.name));
     }
   } catch { /* fall through */ }
+  if (!state.visit) return null; // signed out meanwhile: ask for nothing more
   // On this computer, `python3 -m http.server` lists the folder instead.
   try {
     const r = await fetch(`projects/?t=${Date.now()}`, { cache: "no-store" });
@@ -274,10 +303,14 @@ async function listSiteFiles() {
 }
 
 // ---------- state ----------
-const state = {
-  repo: null,
-  branch: "main",
-  store: null,       // set once signed in; reads then come from the API too
+/** Everything that signing out clears. */
+const emptyBoard = () => ({
+  visit: 0,          // 0 while the page is locked, else a new number each time it opens
+  kept: false,       // whether the browser remembers the sign-in (storage can be blocked)
+  loaded: false,     // whether the projects have come since it opened: no editing before that
+  view: "",          // the file of the open project, or "" for home
+  places: { home: 0, project: 0 }, // how far down each was left
+  store: null,       // set once there's a token; reads then come from the API too
   editing: false,
   texts: new Map(),  // file → { text, sha, dirty, saving, timer, labels, error }
   order: [],         // files, in the order shown
@@ -289,13 +322,24 @@ const state = {
   adding: null,      // { id, value }
   open: new Map(),   // "file|release" → open?
   signature: "",
-};
+  lost: 0,           // how often a change was dropped because the file had changed on GitHub
+});
+const state = { repo: null, branch: "main", ...emptyBoard() };
 
 const fileState = (text, sha) => ({ text, sha, dirty: false, saving: false, timer: 0, labels: [], error: null });
 
 function reparse() {
-  state.projects = state.order.filter((f) => state.texts.has(f)).map((f) => ({ ...parseProject(state.texts.get(f).text, f), updated: state.updated.get(f) }));
+  const files = state.order.filter((f) => state.texts.has(f));
+  const anchors = anchorsOf(files);
+  state.projects = files.map((f) => ({ ...parseProject(state.texts.get(f).text, f), updated: state.updated.get(f), anchor: anchors.get(f) }));
+  // stay on the open project if a new file took its address; go home if its own file is gone
+  const open = state.projects.find((p) => p.file === state.view);
+  if (state.view && !(open && named() === open)) history.replaceState(null, "", open ? `#${open.anchor}` : bareAddress());
 }
+
+/** The project the address names; none on home, or when it names nothing that exists. */
+const named = () => state.projects.find((p) => `#${p.anchor}` === location.hash);
+const bareAddress = () => location.pathname + location.search;
 
 function sortOrder() {
   const byFile = new Map(state.order.map((f) => [f, parseProject(state.texts.get(f).text, f)]));
@@ -307,9 +351,15 @@ function sortOrder() {
 }
 
 // ---------- loading ----------
-/** Read the site's copy of every file. Returns whether anything changed. */
+/**
+ * Read the site's copy of every file. Returns whether anything changed. Those copies can be older
+ * than GitHub's and have no sha to save with, so they are dropped when editing started in the meantime.
+ */
 async function loadFromSite() {
+  const visit = state.visit;
+  const late = () => visit !== state.visit || !!state.store; // signed out, or GitHub's copies are here
   const files = await listSiteFiles();
+  if (late()) return false;
   if (!files) {
     state.problems = ["The list of projects couldn't be loaded. On this computer, run python3 -m http.server in the board's folder and open http://127.0.0.1:8000/."];
     return true;
@@ -319,6 +369,7 @@ async function loadFromSite() {
     if (!r.ok) throw new Error(`projects/${f.name} couldn't be loaded (${r.status})`);
     return r.text();
   }));
+  if (late()) return false;
   const signature = JSON.stringify(files) + texts.map((t) => (t.status === "fulfilled" ? t.value : "!")).join("\u0000");
   if (signature === state.signature) return false;
   state.signature = signature;
@@ -338,7 +389,9 @@ async function loadFromSite() {
 
 /** Read every file through the API; keep the order the page already shows. Returns whether anything changed. */
 async function loadFromGitHub(store) {
+  const visit = state.visit;
   const list = await store.list();
+  if (visit !== state.visit) return false; // signed out meanwhile
   let changed = list.length !== state.order.length || list.some((f) => !state.texts.has(f.name)) || state.problems.length > 0;
   const fresh = await Promise.all(list.map(async (f) => {
     const known = state.texts.get(f.name);
@@ -347,10 +400,10 @@ async function loadFromGitHub(store) {
     changed = true;
     const { text, sha } = await store.get(f.name);
     // changed somewhere else: undoing an older change here would put back the old text
-    if (known) state.undo = state.undo.filter((u) => u.file !== f.name);
+    if (known && visit === state.visit) state.undo = state.undo.filter((u) => u.file !== f.name);
     return [f.name, fileState(text, sha)];
   }));
-  if (!changed) return false;
+  if (!changed || visit !== state.visit) return false;
   state.problems = [];
   state.texts = new Map(fresh);
   const names = list.map((f) => f.name);
@@ -392,6 +445,7 @@ async function saveFile(file) {
     t.error = null;
   } catch (e) {
     if (e instanceof Conflict) {
+      state.lost++;
       const fresh = await state.store.get(file).catch(() => null);
       if (fresh) Object.assign(t, { text: fresh.text, sha: fresh.sha, dirty: false, labels: [] });
       state.undo = state.undo.filter((u) => u.file !== file);
@@ -663,8 +717,22 @@ function legend(c) {
     h("li", {}, h("i", { class: "sw idea" }), h("b", { text: c.suggestions }), c.suggestions === 1 ? " suggestion" : " suggestions"));
 }
 
+const percent = (c) => (c.pct === null ? "–" : [String(c.pct), h("small", { text: "%" })]);
+const progressBar = (c) => h("span", { style: `width:${c.planned ? ((c.built / c.planned) * 100).toFixed(2) : 0}%` });
+
+/** A project on home: a small square card that opens it. */
+function tileEl(p) {
+  const c = p.counts;
+  const label = `${p.title}: ${c.pct === null ? "nothing planned yet" : `${c.pct}% built, ${c.left} left`}`;
+  return h("li", {}, h("a", { class: "tile", href: `#${p.anchor}`, "data-k": `${p.file}||tile`, "aria-label": label },
+    h("span", { class: "t-name" }, h("span", { text: p.title })), " ",
+    h("span", { class: "t-pct num" }, percent(c)), " ",
+    h("span", { class: "t-left num", text: `${c.left} left` }), " ",
+    h("span", { class: "bar" }, progressBar(c))));
+}
+
 function projectEl(p, query) {
-  const anchor = anchorOf(p.file);
+  const anchor = p.anchor;
   const titleHit = query && matches(p.title, query);
   const showAll = !query || titleHit;
   const cols = [];
@@ -694,7 +762,6 @@ function projectEl(p, query) {
   const updated = p.meta.updated || p.updated;
   const other = Object.entries(p.meta).filter(([k]) => !["link", "site", "version", "updated"].includes(k));
   const editFile = state.repo ? `https://github.com/${state.repo}/edit/${state.branch}/projects/${encodeURIComponent(p.file)}` : null;
-  const w = c.planned ? ((c.built / c.planned) * 100).toFixed(2) + "%" : "0%";
   let del = null;
   if (state.editing) {
     del = h("button", { class: "btn small danger", type: "button", title: `Delete projects/${p.file}`, text: "Delete" });
@@ -702,7 +769,8 @@ function projectEl(p, query) {
   }
   return h("article", { class: "project sheet margin", id: anchor, "aria-labelledby": `${anchor}-title` },
     h("div", { class: "p-head" },
-      h("h2", { id: `${anchor}-title` }, marked(p.title, query)),
+      // opening a project puts the focus here; among search results the name opens it
+      h("h2", { id: `${anchor}-title`, tabindex: "-1", "data-k": `${p.file}||title` }, query ? h("a", { href: `#${anchor}` }, marked(p.title, query)) : p.title),
       p.meta.version ? h("span", { class: "chip", text: p.meta.version }) : null,
       link ? h("a", { class: "btn small", href: link, target: "_blank", rel: "noopener noreferrer", text: "Repository ↗" }) : null,
       site ? h("a", { class: "btn small", href: site, target: "_blank", rel: "noopener noreferrer", text: "Site ↗" }) : null,
@@ -715,49 +783,79 @@ function projectEl(p, query) {
       updated ? h("span", { text: `Updated ${formatDate(updated)}` }) : null,
       other.map(([k, v]) => h("span", {}, `${k[0].toUpperCase()}${k.slice(1)}: `, inline(v, "")))) : null,
     h("div", { class: "p-progress" },
-      h("div", { class: "p-pct num" }, c.pct === null ? "–" : String(c.pct), c.pct === null ? null : h("small", { text: "%" })),
-      h("div", { class: "bar", role: "img", "aria-label": `${c.built} built, ${c.left} left` }, h("span", { style: `width:${w}` })),
+      h("div", { class: "p-pct num" }, percent(c)),
+      h("div", { class: "bar", role: "img", "aria-label": `${c.built} built, ${c.left} left` }, progressBar(c)),
       legend(c)),
     h("div", { class: "cols" }, cols));
 }
 
-function render() {
-  const query = state.query;
+/** Home: how far everything is, then a tile for each project. */
+function homeEls() {
   const all = { built: 0, left: 0, testing: 0, suggestions: 0 };
   for (const p of state.projects) for (const k of Object.keys(all)) all[k] += p.counts[k];
   all.planned = all.built + all.left;
-  const pct = all.planned ? Math.round((all.built / all.planned) * 100) : null;
+  all.pct = all.planned ? Math.round((all.built / all.planned) * 100) : null;
   const n = state.projects.length;
+  return [
+    h("section", { class: "hero sheet" },
+      h("div", {},
+        h("h1", { tabindex: "-1", text: "Vision board" }),
+        n ? h("p", { class: "lede num", text: `${n} ${n === 1 ? "project" : "projects"}, ${all.built} of ${all.planned} planned features built.` }) : null),
+      h("div", { class: "p-progress" },
+        h("div", { class: "p-pct num" }, percent(all)),
+        h("div", { class: "bar", role: "img", "aria-label": `${all.built} built, ${all.left} left` }, progressBar(all)),
+        legend(all))),
+    n ? h("ul", { id: "tiles", "aria-label": "Projects" }, state.projects.map(tileEl))
+      : h("p", { class: "nothing", text: state.editing ? "No projects yet. Click + New project." : "No projects yet." }),
+  ];
+}
+
+/** Every project with something that matches, each with only its matching points. */
+function searchEls(query) {
   const shown = state.projects.map((p) => projectEl(p, query)).filter(Boolean);
+  if (!shown.length) return [h("p", { class: "nothing", text: `Nothing matches “${query}”.` })];
+  return [h("p", { class: "found", text: `“${query}” is in ${shown.length} ${shown.length === 1 ? "project" : "projects"}.` }), shown];
+}
+
+/** What can be done here, in a line at the bottom. */
+function helpText(home) {
+  if (state.editing) {
+    return [
+      state.query ? "Editing. Clear the search to change points. "
+        : home ? "Editing. Open a project to add, tick or remove points, or click + New project. "
+          : "Editing. Click a square to tick it, × to remove a point, + add to add one. ",
+      "Changes are saved to GitHub a moment later, as commits; ", h("b", { text: "Undo" }), " takes the last one back.",
+    ];
+  }
+  return [
+    home && state.projects.length ? "Choose a project to open it. " : null,
+    "Each project is a plain Markdown file in ", h("code", { text: "projects/" }), ". Change it in any editor and push, or click Edit. Progress is built ÷ (built + left).",
+  ];
+}
+
+function render() {
+  if (!state.visit) return; // locked: nothing of the board goes on the page
+  const query = state.query;
+  const from = state.view;
+  const open = named();
+  state.view = open ? open.file : "";
   const scrollY = window.scrollY;
   const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.k : undefined;
   // replaceChildren takes nodes, not arrays: flatten them first
   $("#app").replaceChildren(...[
-    h("section", { class: "hero" },
-      h("div", { class: "sheet" },
-        h("h1", { text: "Vision board" }),
-        h("p", { class: "lede", text: "Every project in one place: what's built, what's left, what needs testing, and ideas." }),
-        h("ul", { class: "jump", "aria-label": "Projects" }, state.projects.map((p) => h("li", {},
-          h("a", { href: `#${anchorOf(p.file)}` }, p.title, h("span", { class: "num", text: p.counts.pct === null ? "" : `${p.counts.pct}%` })))))),
-      h("div", { class: "sheet" },
-        h("p", { class: "eyebrow", text: n === 1 ? "Built so far" : `Built so far, ${n} projects` }),
-        h("p", { class: "big num" }, pct === null ? "–" : String(pct), pct === null ? null : h("small", { text: "%" })),
-        h("p", { class: "sub num", text: `${all.built} of ${all.planned} planned features are built` }),
-        h("div", { class: "bar" }, h("span", { style: `width:${all.planned ? ((all.built / all.planned) * 100).toFixed(2) : 0}%` })),
-        legend(all))),
     state.problems.map((t) => h("p", { class: "problem", text: t })),
-    shown.length ? shown : h("p", { class: "nothing", text: n ? `Nothing matches “${query}”.` : state.editing ? "No projects yet. Click + New project." : "No projects yet." }),
-    h("p", { class: "foot" },
-      state.editing
-        ? ["Editing. Click a square to tick it, × to remove a point, + add to add one. Changes are saved to GitHub a moment later, as commits; ", h("b", { text: "Undo" }), " takes the last one back."]
-        : ["Each project is a plain Markdown file in ", h("code", { text: "projects/" }), ". Change it in any editor and push, or click Edit. Progress is built ÷ (built + left)."],
+    query ? searchEls(query)
+      : open ? [h("a", { class: "btn small", id: "back", href: "#", "data-k": "back" }, h("span", { "aria-hidden": "true", text: "←" }), "All projects"), projectEl(open, "")]
+        : homeEls(),
+    h("p", { class: "foot" }, helpText(!open && !query),
       savedToken() && !state.editing ? [" ", h("button", { class: "link-button", type: "button", onclick: forget, text: "Forget the GitHub token on this device" })] : null),
   ].flat(Infinity).filter((x) => x != null && x !== false));
   window.scrollTo(0, scrollY);
   if (state.adding) {
     const input = document.querySelector(`input[data-adding="${CSS.escape(state.adding.id)}"]`);
     if (input) { input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); }
-    else state.adding = null;
+    // something typed but not added yet waits while another project, or home, is open
+    else if (!state.adding.value.trim() || state.adding.id.startsWith(`${state.view}|`)) state.adding = null;
   } else if (focused) {
     // keep the keyboard where it was: on the same control, or the next point's after a removal
     const all = [...document.querySelectorAll("[data-k]")];
@@ -767,11 +865,56 @@ function render() {
     next?.focus({ preventScroll: true });
   }
   showHeader();
+  if (!query && state.view !== from) arrive(from);
+}
+
+// ---------- going from one view to another ----------
+/** Another view is on the page now: a project from its top, home where it was left. The keyboard goes along. */
+function arrive(from) {
+  if (state.view) {
+    window.scrollTo(0, 0);
+    const typing = $(".add-input");
+    if (typing) typing.scrollIntoView({ block: "center" });
+    else $("#app h2").focus({ preventScroll: true });
+    return;
+  }
+  window.scrollTo(0, state.places.home);
+  const tile = [...document.querySelectorAll("#tiles a")].find((a) => a.dataset.k === `${from}||tile`);
+  (tile || $("#app h1")).focus({ preventScroll: true });
+  tile?.scrollIntoView({ block: "nearest" });
+}
+
+const place = () => (state.view ? "project" : "home");
+
+/** The address changed (a tile, a link, Back, Forward): show what it names, and leave the search. */
+function follow() {
+  if (!state.visit) return;
+  const searching = !!state.query;
+  const from = state.view;
+  if (searching) {
+    state.query = "";
+    $("#q").value = "";
+  } else {
+    if ((named()?.file ?? "") === from) return;
+    state.places[place()] = window.scrollY;
+  }
+  render();
+  if (state.view === from) arrive(from);
+}
+
+/** Search every project; an empty search goes back to the view before, where it was. */
+function search(text) {
+  const before = state.query;
+  if (!before) state.places[place()] = window.scrollY;
+  state.query = text.trim().toLowerCase();
+  state.adding = null;
+  render();
+  if (state.query !== before) window.scrollTo(0, state.query ? 0 : state.places[place()]);
 }
 
 function showHeader() {
   const canEdit = !!state.repo && location.protocol !== "file:";
-  $("#edit").hidden = !canEdit || state.editing;
+  $("#edit").hidden = !canEdit || !state.loaded || state.editing;
   $("#done").hidden = !state.editing;
   $("#undo").hidden = !state.editing;
   $("#new-project").hidden = !state.editing;
@@ -781,6 +924,7 @@ function showHeader() {
 // ---------- toast ----------
 let toastTimer = 0;
 function toast(text, { ms = 3200, undo: withUndo = false } = {}) {
+  if (!state.visit) return; // it could name a project
   const el = $("#toast");
   $("#toast-text").textContent = text;
   $("#toast-undo").hidden = !withUndo;
@@ -789,7 +933,146 @@ function toast(text, { ms = 3200, undo: withUndo = false } = {}) {
   toastTimer = setTimeout(() => el.classList.remove("show"), withUndo ? Math.max(ms, 5000) : ms);
 }
 
-// ---------- signing in and editing ----------
+// ---------- opening and locking the page ----------
+/** The lock set in index.html: null when there's no tag, and without a hash when the tag can't be read. */
+function readLock() {
+  const tag = document.querySelector('meta[name="vision-board-lock"]');
+  if (!tag) return null;
+  const m = /^pbkdf2-sha256\$([1-9]\d{0,7})\$((?:[0-9a-f]{2})+)\$([0-9a-f]{64})$/.exec(tag.content);
+  return m ? { value: tag.content, iterations: Number(m[1]), salt: m[2], hash: m[3] } : { value: tag.content };
+}
+const lock = readLock();
+
+/** Why no password can be checked here, or "". */
+function lockProblem() {
+  if (!lock.hash) return "The lock in index.html is damaged, so the board stays shut. Set the password again: README.md says how.";
+  if (!window.crypto?.subtle) return "The browser can only check a password over https, or at http://127.0.0.1 on the computer the board is on. Open the board there.";
+  return "";
+}
+
+async function opensLock(id, password) {
+  const text = new TextEncoder().encode(`${id.trim().toLowerCase()}:${password}`);
+  const salt = Uint8Array.from(lock.salt.match(/../g), (x) => parseInt(x, 16));
+  const key = await crypto.subtle.importKey("raw", text, "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: lock.iterations }, key, 256);
+  return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("") === lock.hash;
+}
+
+/**
+ * What the browser keeps while signed in. It has the lock's value in it, so a new password signs every
+ * device out, and the time of the last sign-out, so Sign out reaches every tab, sleeping ones too.
+ */
+const ticket = () => `${localStorage.getItem(OUT_KEY) || 0} ${lock.value}`;
+function remembered() {
+  try { return [sessionStorage, localStorage].some((s) => s.getItem(LOCK_KEY) === ticket()); } catch { return false; }
+}
+function rememberSignIn(forever) {
+  try { (forever ? localStorage : sessionStorage).setItem(LOCK_KEY, ticket()); } catch { /* storage blocked: works until a reload */ }
+}
+function forgetSignIn() {
+  try { localStorage.setItem(OUT_KEY, String(Date.now())); } catch { /* storage blocked */ }
+  try { sessionStorage.removeItem(LOCK_KEY); localStorage.removeItem(LOCK_KEY); } catch { /* storage blocked */ }
+}
+
+/** Show the sign-in sheet, and nothing else. */
+function askPassword() {
+  $(".top").hidden = true;
+  $("#app").hidden = true;
+  $("#app").replaceChildren();
+  $("#lock").hidden = false;
+  $("#lock-error").textContent = lockProblem();
+  $("#lock-form").elements.namedItem("id").focus();
+}
+
+async function unlock(e) {
+  e.preventDefault();
+  const f = $("#lock-form");
+  const button = $("#lock-submit");
+  if (button.disabled) return; // one try at a time
+  const id = f.elements.namedItem("id");
+  const password = f.elements.namedItem("password");
+  const err = (t, field) => { $("#lock-error").textContent = t; field?.focus(); field?.select(); };
+  err("");
+  if (lockProblem()) return err(lockProblem());
+  if (!id.value.trim() || !password.value) return err("Type your ID and password.", id.value.trim() ? password : id);
+  button.disabled = true;
+  try {
+    if (!(await opensLock(id.value, password.value))) return err("That ID or password isn't right.", password);
+  } catch {
+    return err("The browser couldn't check the password. Reload the page and try again.");
+  } finally {
+    button.disabled = false;
+  }
+  rememberSignIn(f.elements.namedItem("remember").checked);
+  f.reset(); // the password doesn't stay on the page
+  await openBoard();
+  // the sheet had the keyboard, and it's gone
+  if (state.visit && !state.view && document.activeElement === document.body) $("#app h1")?.focus({ preventScroll: true });
+}
+
+let visits = 0;
+async function openBoard() {
+  const visit = state.visit = ++visits;
+  state.kept = !!lock && remembered();
+  $("#lock").hidden = true;
+  $(".top").hidden = false;
+  $("#app").hidden = false;
+  $("#signout").hidden = !lock;
+  $("#app").replaceChildren(h("p", { class: "loading", text: "Loading…" }));
+  showHeader(); // its buttons are still as they were before a sign-out
+  await loadFromSite();
+  if (visit !== state.visit) return;
+  state.loaded = true;
+  render();
+}
+
+/** Lock the page: nothing of the board stays on it, in this tab's memory or in its address. */
+function shut() {
+  Object.assign(state, emptyBoard());
+  // a token for this tab only goes too; one remembered on the device stays until it's forgotten
+  try { sessionStorage.removeItem(TOKEN_KEY); } catch { /* storage blocked */ }
+  for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  for (const f of document.querySelectorAll("form")) f.reset();
+  $("#project-file").textContent = "";
+  $("#q").value = "";
+  $("#toast").classList.remove("show");
+  $("#toast-text").textContent = "";
+  history.replaceState(null, "", bareAddress());
+  askPassword();
+}
+
+/** Save what isn't saved yet. If that can't be done, say so and return false: locking now would lose it. */
+async function saveFirst() {
+  const lost = state.lost;
+  if (!(await flush())) { sayUnsaved("Sign out"); return false; }
+  return state.lost === lost; // a file that had changed on GitHub: saveFile has said so
+}
+
+async function signOut() {
+  const typed = state.adding?.value.trim();
+  if (typed) {
+    const p = state.projects.find((x) => state.adding.id.startsWith(`${x.file}|`));
+    if (p) { location.hash = p.anchor; follow(); }
+    $(".add-input")?.focus();
+    toast(`“${shortly(typed)}” isn't added yet. Press Enter to add it or Esc to drop it, then sign out.`, { ms: 9000 });
+    return;
+  }
+  const button = $("#signout");
+  button.disabled = true;
+  const saved = await saveFirst();
+  button.disabled = false;
+  if (!saved || !state.visit) return;
+  forgetSignIn();
+  shut();
+}
+
+/** Signed out in another tab: lock this one too, once its changes are saved. */
+async function checkSignIn() {
+  if (!state.visit || !state.kept || remembered()) return;
+  if (await saveFirst() && state.visit && !remembered()) shut();
+}
+
+// ---------- the GitHub token and editing ----------
 function savedToken() {
   try { return sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY); } catch { return null; }
 }
@@ -803,11 +1086,13 @@ function forgetToken() {
 async function startEditing() {
   const token = state.store ? state.store.token : savedToken();
   if (!token) { openSignIn(); return; }
+  const visit = state.visit;
   const button = $("#edit");
   button.disabled = true;
   try {
     await beginWith(token);
   } catch (e) {
+    if (visit !== state.visit) return;
     if (!(e instanceof TypeError)) forgetToken();
     state.store = null;
     openSignIn(e instanceof TypeError ? "Can't reach GitHub. Check the connection." : e.message);
@@ -816,12 +1101,16 @@ async function startEditing() {
   }
 }
 
+/** Returns false when the page was locked before the files had come. */
 async function beginWith(token) {
+  const visit = state.visit;
   const store = githubStore(state.repo, state.branch, token);
   await loadFromGitHub(store);
+  if (visit !== state.visit) return false;
   state.store = store;
   state.editing = true;
   render();
+  return true;
 }
 
 function openSignIn(error) {
@@ -846,7 +1135,7 @@ async function signIn(e) {
   const button = $("#signin-submit");
   button.disabled = true;
   try {
-    await beginWith(token);
+    if (!(await beginWith(token))) return;
     rememberToken(token, f.elements.namedItem("remember").checked);
     f.elements.namedItem("token").value = "";
     $("#signin-dialog").close();
@@ -858,16 +1147,18 @@ async function signIn(e) {
   }
 }
 
+/** Some changes couldn't be saved: say why, and which button to click again. */
+function sayUnsaved(button) {
+  const failed = [...state.texts.values()].find((t) => t.error && t.error !== "offline");
+  toast(failed ? `Some changes couldn't be saved: ${failed.error} Reloading the page drops them.` : `Some changes aren't saved yet. Check the connection, then click ${button} again.`, { ms: 9000 });
+}
+
 async function stopEditing() {
   const button = $("#done");
   button.disabled = true;
   const saved = await flush();
   button.disabled = false;
-  if (!saved) {
-    const failed = [...state.texts.values()].find((t) => t.error && t.error !== "offline");
-    toast(failed ? `Some changes couldn't be saved: ${failed.error} Reloading the page drops them.` : "Some changes aren't saved yet. Check the connection, then click Done again.", { ms: 9000 });
-    return;
-  }
+  if (!saved) { sayUnsaved("Done"); return; }
   state.editing = false;
   state.adding = null;
   state.undo = [];
@@ -937,16 +1228,18 @@ async function createProject(e) {
   if (link && !safeUrl(link)) return err("The link has to start with http:// or https://.");
   const file = freeName(name);
   const text = newProjectText(name, vision, link);
+  const visit = state.visit;
   const button = $("#project-create");
   button.disabled = true;
   try {
     const sha = await state.store.put(file, text, null, `Add ${name}`);
+    if (visit !== state.visit) return; // signed out meanwhile; the project is saved
     state.texts.set(file, fileState(text, sha));
     state.order.unshift(file);
     reparse();
     $("#project-dialog").close();
-    render();
-    document.getElementById(anchorOf(file))?.scrollIntoView({ behavior: "smooth", block: "start" });
+    location.hash = state.projects.find((p) => p.file === file).anchor;
+    follow();
     toast(`Added ${name}`);
   } catch (ex) {
     err(ex instanceof Conflict ? `projects/${file} already exists. Pick another name.` : ex instanceof TypeError ? "Can't reach GitHub." : ex.message);
@@ -957,7 +1250,8 @@ async function createProject(e) {
 
 // ---------- keeping up with changes made elsewhere ----------
 async function poll() {
-  if (document.hidden || state.adding || document.querySelector("dialog[open]") || pending()) return;
+  await checkSignIn();
+  if (!state.visit || document.hidden || state.adding || document.querySelector("dialog[open]") || pending()) return;
   try {
     const changed = state.store ? await loadFromGitHub(state.store) : await loadFromSite();
     if (changed) render();
@@ -994,6 +1288,8 @@ async function start() {
   $("#undo").addEventListener("click", undo);
   $("#toast-undo").addEventListener("click", () => { $("#toast").classList.remove("show"); undo(); });
   $("#new-project").addEventListener("click", openNewProject);
+  $("#lock-form").addEventListener("submit", unlock);
+  $("#signout").addEventListener("click", signOut);
   $("#signin-form").addEventListener("submit", signIn);
   $("#signin-cancel").addEventListener("click", () => $("#signin-dialog").close());
   $("#project-form").addEventListener("submit", createProject);
@@ -1002,27 +1298,37 @@ async function start() {
   let typing = 0;
   q.addEventListener("input", () => {
     clearTimeout(typing);
-    typing = setTimeout(() => { state.query = q.value.trim().toLowerCase(); state.adding = null; render(); }, 120);
+    typing = setTimeout(() => search(q.value), 120);
   });
-  q.addEventListener("keydown", (e) => { if (e.key === "Escape") { q.value = ""; state.query = ""; render(); q.blur(); } });
+  q.addEventListener("keydown", (e) => { if (e.key === "Escape") { q.value = ""; search(""); q.blur(); } });
   document.addEventListener("keydown", (e) => {
     const t = e.target;
     const inField = t instanceof HTMLElement && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
-    if (document.querySelector("dialog[open]") || inField) return;
+    if (!state.visit || document.querySelector("dialog[open]") || inField) return;
     if (e.key === "/") { e.preventDefault(); q.focus(); }
     else if (state.editing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
   });
   window.addEventListener("beforeunload", (e) => {
     if (pending()) { e.preventDefault(); e.returnValue = ""; }
   });
+  history.scrollRestoration = "manual"; // arrive() puts each view where it belongs
+  window.addEventListener("hashchange", follow);
+  document.addEventListener("click", (e) => {
+    // a link to what the address already names doesn't change it: leave the search for it from here
+    const link = e.target instanceof Element && e.target.closest('a[href^="#"]');
+    if (link && state.query && !(e.ctrlKey || e.metaKey || e.shiftKey)) setTimeout(follow);
+  });
+  // signed out in another tab, now or while this page was asleep (Back can wake a page up as it was)
+  window.addEventListener("storage", checkSignIn);
+  window.addEventListener("pageshow", (e) => { if (e.persisted) checkSignIn(); });
   if (location.protocol === "file:") {
+    $(".top").hidden = !!lock;
     $("#app").replaceChildren(h("p", { class: "problem", text: "Open this page through a web server: run python3 -m http.server in the board's folder, or use the GitHub Pages site." }));
     return;
   }
-  await loadFromSite();
-  render();
-  if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
   setInterval(poll, 60000);
+  if (lock && !(lock.hash && remembered())) askPassword();
+  else await openBoard();
 }
 
 start();

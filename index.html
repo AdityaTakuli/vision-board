@@ -8,13 +8,15 @@
 <!-- Where the project files live on GitHub: used for editing from the page. -->
 <meta name="vision-board-repo" content="AdityaTakuli/vision-board">
 <meta name="vision-board-branch" content="main">
+<!-- The id and password that open the page, as a salted hash. README.md says how to change them. -->
+<meta name="vision-board-lock" content="pbkdf2-sha256$600000$b402bd66d588b17e45157d3447fc11ed$d4a9ac4f380bf19cc94bce4d5a0d6f807187716843d340d101682d1de8026ee9">
 <title>Vision board</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='6' y='4' width='52' height='56' rx='4' fill='%23FFFDF6' stroke='%232B2823' stroke-width='3'/%3E%3Cpath d='M18 4v56' stroke='%23D64840' stroke-width='2' opacity='.6'/%3E%3Cpath d='M25 20h22M25 31h17M25 42h12' stroke='%232B2823' stroke-width='3.5' stroke-linecap='round'/%3E%3Ccircle cx='47' cy='44' r='4.5' fill='%23FF5A1F'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
 <body>
-<header class="top">
+<header class="top" hidden>
   <a class="brand" href="#">
     <svg viewBox="0 0 64 64" aria-hidden="true" width="28" height="28"><rect x="6" y="4" width="52" height="56" rx="4" fill="#FFFDF6" stroke="#2B2823" stroke-width="3"/><path d="M18 4v56" stroke="#D64840" stroke-width="2" opacity=".6"/><path d="M25 20h22M25 31h17M25 42h12" stroke="#2B2823" stroke-width="3.5" stroke-linecap="round"/><circle cx="47" cy="44" r="4.5" fill="#FF5A1F"/></svg>
     <b>Vision board</b>
@@ -31,7 +33,26 @@
   <button class="btn primary" id="done" type="button" hidden>Done</button>
   <button class="btn ghost" id="theme" type="button">
     <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor"/></svg><span class="label" id="theme-label"></span></button>
+  <button class="btn ghost" id="signout" type="button" hidden title="Sign out">
+    <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 2.5h-4v11h4M6.5 8h7M10.5 5l3 3-3 3"/></svg><span class="label">Sign out</span></button>
 </header>
+
+<!-- Shown by app.js. method="dialog" outside a dialog sends nothing, so the password can't end up in the address. -->
+<main class="lock" id="lock" hidden>
+  <form class="sheet margin" method="dialog" id="lock-form" aria-labelledby="lock-heading">
+    <div>
+      <h1 id="lock-heading">Vision board</h1>
+      <p>Sign in to open it.</p>
+    </div>
+    <label class="field">ID<input name="id" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+    <label class="field">Password<input name="password" type="password" autocomplete="current-password"></label>
+    <label class="check"><input type="checkbox" name="remember"> Remember me on this device</label>
+    <div class="actions">
+      <p class="error spacer" id="lock-error" role="alert"></p>
+      <button type="submit" class="btn primary" id="lock-submit">Sign in</button>
+    </div>
+  </form>
+</main>
 <main class="wrap" id="app"><p class="loading">Loading…</p></main>
 
 <dialog id="signin-dialog" aria-labelledby="signin-heading">

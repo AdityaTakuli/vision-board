@@ -36,3 +36,18 @@ on their computer (`~/.claude/aries/board.py`) writes that project's page, check
 for changes to the owner's points, then commits and pushes it. By hand, use `/board`, which goes
 through the same checks. For anything else in this repo (the page's code, this file), commit, then
 ask before pushing unless the owner has already said to push.
+
+## Learned rules
+
+- In `app.js`, after every `await` in a load, check that the result is still wanted before writing to
+  `state`: the page may be locked, or hold newer copies or new edits. A late load has replaced the
+  copies needed for saving. (2027-01-01)
+- When a view can be left and reopened without a reload, or what it shows is deleted, reset its
+  buttons, address and loading state, and try it while the next load is slow. Old ones have stayed
+  behind. (2027-01-01)
+- Keep each project's `#p-` address unique, and never let a new file take an existing one: a project
+  opens alone by its address, and different file names can shorten to the same one. (2027-01-01)
+- Check layout changes from 320 px up, while editing too: editing shows more header buttons, which
+  have overflowed at widths where reading fitted. (2027-01-01)
+- A new file the site needs must also be copied in `.github/workflows/pages.yml`: the deploy takes
+  only `index.html`, `app.js`, `style.css` and `projects/*.md`. (2027-01-01)
