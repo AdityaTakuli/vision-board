@@ -8,6 +8,9 @@ Site: https://adityatakuli.github.io/FlowLabs/
 
 ## Built
 
+### Unreleased · 2 Jan 2027 · Excel's forecasting functions
+- FORECAST.ETS functions — Forecast future values from dated data, with confidence range, repeating-pattern length and model statistics.
+
 ### 0.5.15 · 30 Dec 2026 · Data tables, scenarios, Evaluate formula, error checking, Go To Special
 - Data tables (What-If) — One or two inputs; stay live; kept in Excel files.
 - Scenario Manager — Show a scenario or make a summary sheet.
@@ -134,6 +137,7 @@ Site: https://adityatakuli.github.io/FlowLabs/
 ## Testing needed
 
 - [ ] Check our files in real Microsoft Excel — So far checked with LibreOffice, openpyxl, XlsxWriter and excelize.
+- [ ] Compare FORECAST.ETS results with real Microsoft Excel
 - [ ] Live test against an S3-compatible store — Azure is tested live (Azurite); S3 is not yet.
 - [ ] Browser-check reference lines on scatter plots — Built in 0.5.9, not yet checked in a browser.
 
