@@ -13,6 +13,7 @@ A course that teaches the Kumaoni language, in the browser.
 - Recording page — Kumaoni speakers can record words on a phone and send them in, so real voices can replace the computer one.
 - Smoother loading — Lessons don't wait for fonts, and returning visitors don't get a mix of old and new files.
 - Adding recordings — A behind-the-scenes tool that checks a speaker's recordings before adding them to the course.
+- Speaker's choice — A speaker who asks can have their recordings taken out of the site.
 
 ### January 2027 · Research notes
 - Vocabulary — Days, months, seasons, time, family, body, food, birds, weather and opposites, with spelling variants.
